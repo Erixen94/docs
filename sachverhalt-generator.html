@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SV-Generator</title>
+<style>
+:root{
+  --bg:#0f1117;--card:#1c2128;--border:#30363d;--text:#cdd9e5;
+  --dim:#6e7681;--accent:#58a6ff;--accent2:#79c0ff;--green:#3fb950;
+  --yellow:#e3b341;--input:#21262d;--label:#8b949e;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  background:var(--bg);color:var(--text);height:100vh;display:flex;
+  flex-direction:column;overflow:hidden;font-size:14px}
+header{background:var(--card);border-bottom:1px solid var(--border);
+  padding:10px 20px;display:flex;align-items:center;gap:12px;flex-shrink:0}
+header h1{font-size:16px;font-weight:700;color:var(--accent);letter-spacing:-.3px}
+header span{font-size:12px;color:var(--dim)}
+#tabs{display:flex;gap:2px;background:var(--bg);padding:8px 20px 0;
+  border-bottom:1px solid var(--border);flex-shrink:0;overflow-x:auto}
+.tab{padding:7px 14px;border-radius:6px 6px 0 0;cursor:pointer;font-size:12px;
+  font-weight:500;color:var(--dim);border:1px solid transparent;border-bottom:none;
+  white-space:nowrap;transition:color .15s;user-select:none}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--accent);background:var(--card);border-color:var(--border)}
+.main{display:flex;flex:1;overflow:hidden}
+#left{width:44%;border-right:1px solid var(--border);overflow-y:auto;
+  padding:16px;display:flex;flex-direction:column;gap:12px}
+#right{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.toolbar{padding:10px 16px;border-bottom:1px solid var(--border);display:flex;
+  gap:8px;align-items:center;background:var(--card);flex-shrink:0}
+.toolbar span{font-size:12px;color:var(--dim);margin-left:auto}
+.output-wrap{flex:1;overflow-y:auto;padding:20px}
+#output{white-space:pre-wrap;font-size:13px;line-height:1.8;
+  color:var(--text);font-family:'Segoe UI',system-ui,sans-serif}
+#output .ph{color:var(--yellow);font-weight:500}
+.card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:14px}
+.card-title{font-size:11px;font-weight:700;text-transform:uppercase;
+  letter-spacing:.7px;color:var(--dim);margin-bottom:10px}
+.field{margin-bottom:10px}
+.field:last-child{margin-bottom:0}
+label{display:block;font-size:11px;font-weight:500;color:var(--label);margin-bottom:3px}
+input,select,textarea{width:100%;background:var(--input);border:1px solid var(--border);
+  color:var(--text);border-radius:6px;padding:7px 9px;font-size:13px;
+  font-family:inherit;outline:none;transition:border-color .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+textarea{resize:vertical;min-height:72px}
+select option{background:var(--card)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px}
+button{border:none;border-radius:6px;padding:7px 14px;font-size:13px;
+  font-weight:500;cursor:pointer;transition:all .15s;font-family:inherit}
+.btn-p{background:var(--accent);color:#0f1117}
+.btn-p:hover{background:var(--accent2)}
+.btn-p.ok{background:var(--green);color:#0f1117}
+.btn-s{background:var(--input);color:var(--text);border:1px solid var(--border)}
+.btn-s:hover{border-color:var(--accent);color:var(--accent)}
+.wip{display:flex;align-items:center;justify-content:center;flex:1;
+  color:var(--dim);font-size:13px;flex-direction:column;gap:6px;padding:60px;text-align:center}
+#subtype-card{display:none}
+#subtype-card select{width:100%;padding:9px 11px;font-size:13px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>⚖ SV-Generator</h1>
+  <span>Sachverhalt-Generator · Polizei Bayern</span>
+</header>
+
+<div id="tabs"></div>
+
+<div class="main">
+  <div id="left">
+    <div class="card" id="subtype-card">
+      <div class="card-title">Delikt / Sachverhalt</div>
+      <select id="subtype-select"></select>
+    </div>
+    <div id="form-container"></div>
+  </div>
+  <div id="right">
+    <div class="toolbar">
+      <button class="btn-p" id="copy-btn">Kopieren</button>
+      <button class="btn-s" id="clear-btn">Leeren</button>
+      <span id="char-count"></span>
+    </div>
+    <div class="output-wrap">
+      <div id="output"><span class="ph">Kategorie und Delikt wählen, dann Felder ausfüllen.</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ─── HELPERS ────────────────────────────────────────────────────────────────
+
+function fmtDate(iso) {
+  if (!iso || !iso.includes('-')) return iso || '';
+  const [y, m, d] = iso.split('-');
+  return `${d}.${m}.${y}`;
+}
+
+function v(d, key, label) {
+  const val = d[key];
+  return (val && String(val).trim()) ? String(val).trim() : `[[${label || key.toUpperCase()}]]`;
+}
+
+function vd(d, key, label) {
+  const val = d[key];
+  return (val && String(val).trim()) ? fmtDate(String(val).trim()) : `[[${label || key.toUpperCase()}]]`;
+}
+
+function o(d, key, fallback) {
+  const val = d[key];
+  return (val && String(val).trim()) ? String(val).trim() : (fallback !== undefined ? fallback : '');
+}
+
+// ─── COMMON FIELD-GROUP BUILDERS ────────────────────────────────────────────
+
+function grpBES(pre, label) {
+  pre = pre || 'bes'; label = label || 'Beschuldigter';
+  return { title: label, fields: [
+    [ {id:pre+'_nachname', label:'Nachname', type:'text', ph:'MUSTERMANN'},
+      {id:pre+'_vorname',  label:'Vorname',  type:'text', ph:'Max'} ],
+    [ {id:pre+'_geburtstag', label:'Geburtsdatum', type:'date'},
+      {id:pre+'_geburtsort', label:'Geburtsort',   type:'text', ph:'München'} ],
+    [ {id:pre+'_nation',  label:'Staatsangeh.', type:'text', ph:'deutsch', def:'deutsch'},
+      {id:pre+'_fstand',  label:'Familienstand', type:'select',
+       opts:['ledig','verheiratet','geschieden','verwitwet'], def:'ledig'},
+      {id:pre+'_beruf',   label:'Beruf', type:'text', ph:'Beruf unbekannt', def:'Beruf unbekannt'} ],
+    [ {id:pre+'_adresse', label:'Straße / Nr.', type:'text', ph:'Musterstraße 1'},
+      {id:pre+'_ort',     label:'Wohnort', type:'text', ph:'Augsburg'} ],
+  ]};
+}
+
+function grpTat(extra) {
+  return { title: 'Tatzeit & -ort', fields: [
+    [ {id:'datum',      label:'Datum',   type:'date'},
+      {id:'uhrzeit',    label:'Uhrzeit', type:'time'} ],
+    [ {id:'tat_strasse',label:'Straße / Nr. (Kontrolle)', type:'text', ph:'Hauptstraße 12'},
+      {id:'tat_ort',    label:'Ort',     type:'text', ph:'Augsburg', def:'Augsburg'} ],
+  ].concat(extra || [])};
+}
+
+function grpFZ() {
+  return { title: 'Fahrzeug', fields: [
+    [ {id:'fz_marke', label:'Marke / Typ',    type:'text', ph:'VW Golf'},
+      {id:'fz_kz',   label:'Kennzeichen', type:'text', ph:'A-XX 1234'} ],
+    {id:'fz_abstell', label:'Abstellort (Straße)', type:'text', ph:'Musterstraße 5'},
+  ]};
+}
+
+function grpStreife() {
+  return { title: 'Dienststelle & Streife', fields: [
+    {id:'dienststelle', label:'Dienststelle', type:'text',
+     ph:'PI ZED Schwaben Nord', def:'Polizeiinspektion Zentrale Einsatzdienste Schwaben Nord'},
+    [ {id:'b2_grad', label:'Partner Dienstgrad', type:'text', ph:'PHM'},
+      {id:'b2_name', label:'Partner Name',       type:'text', ph:'Mayer'} ],
+  ]};
+}
+
+function grpSchluss() {
+  return { title: 'Abschluss', fields: [
+    [ {id:'fa_ort',   label:'FA-Behörde Ort', type:'text', ph:'Augsburg', def:'Augsburg'},
+      {id:'fa_datum', label:'Schreiben vom',  type:'date'} ],
+    {id:'auslagen', label:'Auslagen (€, optional)', type:'text', ph:'123,50'},
+    {id:'ra',       label:'Rechtsanwalt (optional)', type:'text', ph:'RA Dr. Müller'},
+  ]};
+}
+
+function besPerson(d, pre) {
+  pre = pre || 'bes';
+  return [
+    v(d, pre+'_nachname','NACHNAME') + ', ' + v(d, pre+'_vorname','VORNAME'),
+    'geb. ' + vd(d, pre+'_geburtstag','GEBURTSTAG') + ' in ' + v(d, pre+'_geburtsort','GEBURTSORT'),
+    v(d, pre+'_nation','NATIONALITÄT') + ', ' + v(d, pre+'_fstand','FAMILIENSTAND') + ', ' + v(d, pre+'_beruf','BERUF'),
+    'whft. ' + v(d, pre+'_adresse','ADRESSE') + ' in ' + v(d, pre+'_ort','ORT'),
+  ].join('\n');
+}
+
+// ─── TEMPLATES ──────────────────────────────────────────────────────────────
+
+const TEMPLATES = [
+
+// ── § 316 ALKOHOL AUTO (keine Sofortanzeige) ────────────────────────────────
+{ id:'316_auto', cat:'straftat', label:'§ 316 StGB – Alkohol (Auto, keine Sofortanzeige)',
+  groups:[
+    grpBES(),
+    grpTat(),
+    grpFZ(),
+    grpStreife(),
+    { title:'Kontrolle & Maßnahmen', fields:[
+      {id:'kontroll_art', label:'Art der Kontrolle', type:'select',
+       opts:['verdachtsunabhängige Verkehrskontrolle','anlassbezogene Verkehrskontrolle'],
+       def:'verdachtsunabhängige Verkehrskontrolle'},
+      {id:'anlass', label:'Anlass (wenn anlassbezogen)', type:'text', ph:'Rotlichtverstoßes'},
+      [ {id:'aat_zeit', label:'AAT Uhrzeit', type:'time'},
+        {id:'aat_wert', label:'AAT-Wert (mg/l)', type:'text', ph:'0,81'} ],
+      [ {id:'be_anordnung',    label:'BE angeordnet um', type:'time'},
+        {id:'be_durchfuehrung',label:'BE durchgeführt um', type:'time'} ],
+      {id:'be_arzt', label:'Arzt (inkl. Anrede)', type:'text', ph:'Herrn Dr. Müller'},
+      {id:'be_ort',  label:'BE-Ort', type:'text', ph:'in dessen Arztpraxis'},
+      [ {id:'fs_status', label:'Führerschein', type:'select',
+         opts:['nicht mitgeführt','freiwillig herausgegeben','beschlagnahmt'],
+         def:'nicht mitgeführt'},
+        {id:'pks_status', label:'Pkw-Schlüssel', type:'select',
+         opts:['sichergestellt','nicht sichergestellt'], def:'sichergestellt'} ],
+    ]},
+    { title:'Verhalten', fields:[
+      {id:'ausfallerscheinungen', label:'Ausfallerscheinungen', type:'textarea',
+       ph:'Gerötete Augen, schwankender Gang, undeutliche Aussprache...'},
+      {id:'verhalten', label:'Verhalten des Beschuldigten', type:'textarea',
+       ph:'Der Beschuldigte verhielt sich kooperativ...'},
+    ]},
+    { title:'Ermittlungsergebnis', fields:[
+      [ {id:'mitt_datum',  label:'Mitteilung Datum', type:'date'},
+        {id:'mitt_uhrzeit',label:'Mitteilung Uhrzeit', type:'time'} ],
+      {id:'bak', label:'BAK Mittelwert (Promille)', type:'text', ph:'1,23'},
+      {id:'angaben', label:'Angaben BES', type:'select',
+       opts:['keine Angaben zur Sache','machte Angaben zur Sache'],
+       def:'keine Angaben zur Sache'},
+    ]},
+    grpSchluss(),
+  ],
+  generate(d) {
+    const nachname = v(d,'bes_nachname','NACHNAME');
+    const datum    = vd(d,'datum','DATUM');
+    const art = (d.kontroll_art||'').includes('anlassbezogen')
+      ? 'aufgrund eines ' + o(d,'anlass','[[ANLASS]]') + ' einer anlassbezogenen Verkehrskontrolle'
+      : 'einer verdachtsunabhängigen Verkehrskontrolle';
+    const fsSatz = {
+      'nicht mitgeführt': `Herr ${nachname} führte während der Fahrt keinen Führerschein mit sich, weshalb dieser auch nicht sichergestellt wurde.`,
+      'freiwillig herausgegeben': `Der Führerschein des Beschuldigten wurde nach freiwilliger Herausgabe sichergestellt.`,
+      'beschlagnahmt': `Der Führerschein wurde beschlagnahmt.`,
+    }[d.fs_status||'nicht mitgeführt'] || '';
+    const pksSatz = (d.pks_status||'sichergestellt') === 'sichergestellt'
+      ? 'Die Weiterfahrt wurde unterbunden und der Pkw-Schlüssel entsprechend zur Gefahrenabwehr sichergestellt.'
+      : 'Die Weiterfahrt wurde unterbunden.';
+    const angSatz = (d.angaben||'').includes('keine')
+      ? 'Der Beschuldigte machte keinerlei Angaben zur Sache.'
+      : 'Der Beschuldigte machte Angaben zur Sache.';
+
+    let t = 'Sachverhalt\n\n';
+    t += 'Anlass der Ermittlungen:\n';
+    t += `Am ${datum} um ${v(d,'uhrzeit','UHRZEIT')} Uhr wurde der Beschuldigte, Herr\n`;
+    t += besPerson(d) + '\n';
+    t += `als Fahrer des Pkws ${v(d,'fz_marke','MARKE')}, mit dem amtlichen Kennzeichen ${v(d,'fz_kz','KENNZEICHEN')}, in der ${v(d,'tat_strasse','STRASSE')} in ${v(d,'tat_ort','ORT')} ${art} unterzogen.\n\n`;
+    t += `Im Rahmen der Kontrolle konnte deutlicher Alkoholgeruch aus dem Fahrzeug wahrgenommen werden. Der um ${v(d,'aat_zeit','AAT-UHRZEIT')} Uhr freiwillig durchgeführte Atemalkoholtest ergab einen AAK-Wert von ${v(d,'aat_wert','AAT-WERT')} mg/l, weshalb der Beschuldigte zur Durchführung der weiteren Maßnahmen auf die Dienststelle verbracht wurde. Aufgrund des vorliegenden AAK-Wertes ordnete der Unterzeichner am ${datum} um ${v(d,'be_anordnung','BE-ANORDNUNG')} Uhr eine Blutentnahme bei dem Beschuldigten an, welche um ${v(d,'be_durchfuehrung','BE-DURCHFÜHRUNG')} Uhr durch ${v(d,'be_arzt','ARZT')} ${o(d,'be_ort','in dessen Arztpraxis')} durchgeführt wurde.\n`;
+    t += pksSatz + '\n';
+    t += fsSatz + '\n';
+    t += `Der Pkw wurde im Bereich der ${v(d,'fz_abstell','ABSTELLORT')} verkehrssicher abgestellt und versperrt.\n\n`;
+    t += 'Ausfallerscheinungen des Beschuldigten:\n' + o(d,'ausfallerscheinungen','[[AUSFALLERSCHEINUNGEN]]') + '\n\n';
+    t += 'Verhalten des Beschuldigten:\n' + o(d,'verhalten','[[VERHALTEN]]') + '\n\n';
+    t += 'Ermittlungsergebnis:\n';
+    t += `Herr ${nachname} wurde vom Unterzeichner am ${vd(d,'mitt_datum','MITTEILUNGSDATUM')} gegen ${v(d,'mitt_uhrzeit','UHRZEIT')} Uhr telefonisch über das Ergebnis der Blutalkoholuntersuchung unterrichtet. Weiterhin wurde ihm die Möglichkeit gegeben, sich zur Sache zu äußern. ${angSatz}\n`;
+    t += `Das Ergebnis der Blutalkoholuntersuchung ergab einen Mittelwert von ${v(d,'bak','PROMILLE')} Promille.\n\n`;
+    t += 'Sonstiges:\n';
+    t += `Die Stadt ${v(d,'fa_ort','FA-ORT')} – Fahrerlaubnisbehörde wurde mit Schreiben vom ${vd(d,'fa_datum','FA-DATUM')} über den Vorfall in Kenntnis gesetzt.\n`;
+    if (o(d,'auslagen')) t += `Es entstanden vormerkbare Auslagen in Höhe von ${o(d,'auslagen')} Euro.\n`;
+    if (o(d,'ra')) t += `Der Beschuldigte lässt sich anwaltschaftlich durch Herrn Rechtsanwalt ${o(d,'ra')} vertreten.\n`;
+    t += `Die Ermittlungen der ${v(d,'dienststelle','DIENSTSTELLE')} sind hiermit abgeschlossen.`;
+    return t;
+  }
+},
+
+// ── § 316 ALKOHOL FAHRRAD ───────────────────────────────────────────────────
+{ id:'316_fahrrad', cat:'straftat', label:'§ 316 StGB – Alkohol (Fahrrad, keine Sofortanzeige)',
+  groups:[
+    grpBES(),
+    grpTat([{id:'anlass_sturz', label:'Anlass', type:'text',
+      ph:'alleinbeteiligten Sturz', def:'alleinbeteiligten Sturz'}]),
+    { title:'Fahrrad', fields:[
+      [ {id:'fz_marke', label:'Fahrrad Marke/Typ', type:'text', ph:'Herrenfahrrad Marke XY'},
+        {id:'fz_abstell',label:'Abgestellt (Ort)', type:'text', ph:'Kontrollörtlichkeit'} ],
+    ]},
+    grpStreife(),
+    { title:'Maßnahmen', fields:[
+      [ {id:'aat_zeit', label:'AAT Uhrzeit', type:'time'},
+        {id:'aat_wert', label:'AAT-Wert (mg/l)', type:'text', ph:'1,14'} ],
+      [ {id:'be_anordnung',    label:'BE angeordnet um', type:'time'},
+        {id:'be_durchfuehrung',label:'BE durchgeführt um', type:'time'} ],
+      {id:'be_arzt',       label:'Arzt (inkl. Anrede)', type:'text', ph:'Frau Dr. Müller'},
+      {id:'be_ort',        label:'BE-Ort', type:'text', ph:'im Uniklinikum Augsburg'},
+      {id:'entlassen_ort', label:'Entlassen wohin', type:'text',
+       ph:'zu seiner Wohnadresse verbracht und dort entlassen'},
+    ]},
+    { title:'Verhalten', fields:[
+      {id:'ausfallerscheinungen', label:'Ausfallerscheinungen', type:'textarea'},
+      {id:'verhalten', label:'Verhalten', type:'textarea'},
+    ]},
+    { title:'Ergebnis', fields:[
+      [ {id:'mitt_datum',  label:'Mitteilung Datum', type:'date'},
+        {id:'mitt_uhrzeit',label:'Mitteilung Uhrzeit', type:'time'} ],
+      {id:'bak', label:'BAK Mittelwert (Promille)', type:'text', ph:'1,65'},
+      {id:'angaben', label:'Angaben BES', type:'select',
+       opts:['keine Angaben zur Sache','machte Angaben zur Sache'],
+       def:'keine Angaben zur Sache'},
+    ]},
+    grpSchluss(),
+  ],
+  generate(d) {
+    const nachname = v(d,'bes_nachname','NACHNAME');
+    const datum = vd(d,'datum','DATUM');
+    const angSatz = (d.angaben||'').includes('keine')
+      ? 'Der Beschuldigte macht derzeit keine Angaben zur Sache.'
+      : 'Der Beschuldigte machte Angaben zur Sache.';
+    let t = 'Sachverhalt\n\nAnlass der Ermittlungen:\n';
+    t += `Am ${datum} gegen ${v(d,'uhrzeit','UHRZEIT')} Uhr wurde der Beschuldigte, Herr\n`;
+    t += besPerson(d) + '\n';
+    t += `als Fahrer eines ${v(d,'fz_marke','FAHRRAD')} in der ${v(d,'tat_strasse','STRASSE')} aufgrund eines ${o(d,'anlass_sturz','alleinbeteiligten Sturzes')} durch ${v(d,'b2_grad','DIENSTGRAD')} ${v(d,'b2_name','BEAMTER 2')} sowie dem Unterzeichner einer anlassbezogenen Verkehrskontrolle unterzogen.\n\n`;
+    t += `Da Herr ${nachname} von Kontrollbeginn an deutlichen Alkoholgeruch sowie alkoholtypische Ausfallerscheinungen aufwies, wurde er bezüglich eines etwaigen Alkoholkonsums befragt. Auf Nachfrage gab er an, in den vergangenen Stunden diverse alkoholische Getränke zu sich genommen zu haben. Infolgedessen wurde um ${v(d,'aat_zeit','AAT-UHRZEIT')} Uhr durch den Unterzeichner ein freiwilliger Atemalkoholtest durchgeführt, welcher einen AAK-Wert in Höhe von ${v(d,'aat_wert','AAT-WERT')} mg/l ergab, weshalb der Beschuldigte nach ordnungsgemäß erfolgter Beschuldigtenbelehrung zur Durchführung der weiteren Maßnahme auf die Dienststelle verbracht wurde.\n\n`;
+    t += `Aufgrund des vorliegenden AAK-Wertes ordnete der Unterzeichner am ${datum} um ${v(d,'be_anordnung','BE-ANORDNUNG')} Uhr eine Blutentnahme bei dem Beschuldigten an, welche um ${v(d,'be_durchfuehrung','BE-DURCHFÜHRUNG')} Uhr durch ${v(d,'be_arzt','ARZT')} ${o(d,'be_ort','im Uniklinikum Augsburg')} durchgeführt wurde.\n`;
+    t += `Der Beschuldigte wurde nach der erfolgten Blutentnahme ${o(d,'entlassen_ort','zu seiner Wohnadresse verbracht und dort entlassen')}.\n\n`;
+    t += `Die Weiterfahrt wurde unterbunden und das Fahrrad wurde verkehrssicher sowie versperrt im Bereich der ${o(d,'fz_abstell','Kontrollörtlichkeit')} abgestellt.\n\n`;
+    t += 'Ausfallerscheinungen des Beschuldigten:\n' + o(d,'ausfallerscheinungen','[[AUSFALLERSCHEINUNGEN]]') + '\n\n';
+    t += 'Verhalten des Beschuldigten:\n' + o(d,'verhalten','[[VERHALTEN]]') + '\n\n';
+    t += 'Ergebnis der Blutuntersuchung:\n';
+    t += `Herr ${nachname} wurde am ${vd(d,'mitt_datum','MITTEILUNGSDATUM')} gegen ${v(d,'mitt_uhrzeit','UHRZEIT')} Uhr durch den Unterzeichner telefonisch über das Ergebnis der Blutuntersuchung unterrichtet. Weiterhin wurde ihm die Möglichkeit gegeben, sich zur Sache zu äußern. ${angSatz}\n`;
+    t += `Das Ergebnis der Blutuntersuchung ergab einen Mittelwert von ${v(d,'bak','PROMILLE')} Promille.\n\n`;
+    t += 'Sonstiges:\n';
+    t += `Die Stadt ${v(d,'fa_ort','FA-ORT')} – Fahrerlaubnisbehörde wurde mit Schreiben vom ${vd(d,'fa_datum','FA-DATUM')} über den Vorfall in Kenntnis gesetzt.\n`;
+    if (o(d,'auslagen')) t += `Es entstanden vormerkbare Kosten in Höhe von ${o(d,'auslagen')} Euro.\n`;
+    if (o(d,'ra')) t += `Der Beschuldigte lässt sich anwaltschaftlich durch Herrn Rechtsanwalt ${o(d,'ra')} vertreten.\n`;
+    t += `Die Ermittlungen der ${v(d,'dienststelle','DIENSTSTELLE')} sind hiermit abgeschlossen.`;
+    return t;
+  }
+},
+
+// ── § 316 ALKOHOL + DROGEN (Sofortanzeige) ──────────────────────────────────
+{ id:'316_drogen', cat:'straftat', label:'§ 316 StGB – Alkohol + Drogen (Auto, Sofortanzeige)',
+  groups:[
+    grpBES(),
+    grpTat([{id:'anlass_kontrolle', label:'Anlass Kontrolle', type:'text', ph:'Rotlichtverstoßes'}]),
+    grpFZ(),
+    grpStreife(),
+    { title:'Maßnahmen', fields:[
+      {id:'drogenart',    label:'Konsumierte Substanz(en)', type:'text', ph:'Cannabis, Alkohol'},
+      {id:'konsum_angabe',label:'Angabe des BES zum Konsum', type:'text',
+       ph:'am Morgen medizinisch verordnetes Cannabis konsumiert'},
+      [ {id:'aat_beamter', label:'AAT durchgeführt durch', type:'text', ph:'POMin Müller'},
+        {id:'aat_zeit',    label:'AAT Uhrzeit', type:'time'} ],
+      {id:'aat_wert', label:'AAT-Wert (mg/l)', type:'text', ph:'0,65'},
+      [ {id:'be_anordnung',    label:'BE angeordnet um', type:'time'},
+        {id:'be_durchfuehrung',label:'BE durchgeführt um', type:'time'} ],
+      {id:'be_arzt',     label:'Arzt (inkl. Anrede)', type:'text', ph:'Herrn Dr. Müller'},
+      {id:'be_ort',      label:'BE-Ort', type:'text', ph:'in dessen Arztpraxis'},
+      {id:'fs_status',   label:'Führerschein', type:'select',
+       opts:['nicht mitgeführt','freiwillig herausgegeben','beschlagnahmt'],
+       def:'nicht mitgeführt'},
+    ]},
+    { title:'Ausfallerscheinungen & Verhalten', fields:[
+      {id:'ausfallerscheinungen', label:'Ausfallerscheinungen', type:'textarea',
+       ph:'Gerötete und glasige Augen, Konzentrationsprobleme...'},
+      {id:'verhalten', label:'Verhalten', type:'textarea'},
+    ]},
+    { title:'Schlussvermerk – Ergebnis', fields:[
+      [ {id:'mitt_datum',  label:'Mitteilung Datum', type:'date'},
+        {id:'mitt_uhrzeit',label:'Mitteilung Uhrzeit', type:'time'} ],
+      {id:'bak',  label:'BAK Mittelwert (Promille)', type:'text', ph:'1,04'},
+      {id:'thc',  label:'THC (ng/ml, optional)', type:'text', ph:'3,2'},
+      {id:'weitere_substanzen', label:'Weitere Substanzen/Werte (optional)', type:'textarea'},
+      {id:'angaben', label:'Angaben BES', type:'select',
+       opts:['keine Angaben zur Sache','machte Angaben zur Sache'],
+       def:'keine Angaben zur Sache'},
+    ]},
+    grpSchluss(),
+  ],
+  generate(d) {
+    const nachname = v(d,'bes_nachname','NACHNAME');
+    const datum = vd(d,'datum','DATUM');
+    const angSatz = (d.angaben||'').includes('keine')
+      ? 'Der Beschuldigte machte keine Angaben zur Sache.'
+      : 'Der Beschuldigte machte Angaben zur Sache.';
+    const fsSatz = {
+      'nicht mitgeführt': `Herr ${nachname} führte während der Fahrt keinen Führerschein mit sich.`,
+      'freiwillig herausgegeben': 'Der Führerschein wurde nach freiwilliger Herausgabe sichergestellt.',
+      'beschlagnahmt': 'Der Führerschein wurde beschlagnahmt.',
+    }[d.fs_status||'nicht mitgeführt'] || '';
+
+    let t = '═══════════════════════════════════\nSOFORTANZEIGE – SACHVERHALT\n═══════════════════════════════════\n\n';
+    t += 'Anlass der Ermittlungen:\n';
+    t += `Am ${datum} gegen ${v(d,'uhrzeit','UHRZEIT')} Uhr wurde der Beschuldigte, Herr\n`;
+    t += besPerson(d) + '\n';
+    t += `als Fahrer des Pkw ${v(d,'fz_marke','MARKE')}, amtliches Kennzeichen ${v(d,'fz_kz','KENNZEICHEN')}, in der ${v(d,'tat_strasse','STRASSE')} aufgrund eines ${o(d,'anlass_kontrolle','[[ANLASS]]')} durch ${v(d,'b2_grad','DIENSTGRAD')} ${v(d,'b2_name','BEAMTER 2')} sowie dem Unterzeichner einer anlassbezogenen Verkehrskontrolle unterzogen.\n\n`;
+    t += 'Sachverhalt:\n';
+    t += `Da Herr ${nachname} von Kontrollbeginn an eindeutige Ausfallerscheinungen aufwies, wurde er bezüglich eines etwaigen Drogen- und/oder Alkoholkonsums befragt. Auf Nachfrage gab er an, ${o(d,'konsum_angabe','[[KONSUM-ANGABE]]')}. Ein um ${v(d,'aat_zeit','AAT-UHRZEIT')} Uhr durch ${o(d,'aat_beamter','den Unterzeichner')} freiwillig vor Ort durchgeführter Atemalkoholtest ergab einen AAK-Wert von ${v(d,'aat_wert','AAT-WERT')} mg/l, weshalb der Beschuldigte zur Durchführung der weiteren Maßnahmen auf die Dienststelle verbracht wurde.\n\n`;
+    t += `Aufgrund des vorliegenden AAK-Wertes sowie des Konsums von ${o(d,'drogenart','[[DROGENART]]')} und der einhergehenden Ausfallerscheinungen ordnete der Unterzeichner am ${datum} um ${v(d,'be_anordnung','BE-ANORDNUNG')} Uhr eine Blutentnahme bei dem Beschuldigten an, welche um ${v(d,'be_durchfuehrung','BE-DURCHFÜHRUNG')} Uhr durch ${v(d,'be_arzt','ARZT')} ${o(d,'be_ort','in dessen Arztpraxis')} durchgeführt wurde.\n`;
+    t += `Die Weiterfahrt wurde unterbunden und der Pkw-Schlüssel zur Gefahrenabwehr sichergestellt. ${fsSatz}\n`;
+    t += `Das Fahrzeug konnte an der Kontrollörtlichkeit belassen werden. Dort steht es verkehrssicher und versperrt.\n\n`;
+    t += 'Ausfallerscheinungen des Beschuldigten:\n' + o(d,'ausfallerscheinungen','[[AUSFALLERSCHEINUNGEN]]') + '\n\n';
+    t += 'Verhalten des Beschuldigten:\n' + o(d,'verhalten','[[VERHALTEN]]') + '\n\n';
+    t += 'Sonstiges:\nDie Beschuldigtenvernehmung, die Auslagenvormerkung sowie das Ergebnis der Blutuntersuchung werden nachgereicht.\n\n';
+    t += '═══════════════════════════════════\nNACHTRAGSANZEIGE – SCHLUSSVERMERK\n═══════════════════════════════════\n\n';
+    t += 'Anlass der Ermittlungen:\nEs darf auf die Sachverhaltsschilderung im Rahmen des Formblatts „Antrag auf vorläufigen Entzug der Fahrerlaubnis" verwiesen werden.\n\n';
+    t += 'Ermittlungen:\n';
+    t += `Herr ${nachname} wurde vom Unterzeichner am ${vd(d,'mitt_datum','MITTEILUNGSDATUM')} gegen ${v(d,'mitt_uhrzeit','UHRZEIT')} Uhr telefonisch über das Ergebnis der Blutuntersuchung unterrichtet. Weiterhin wurde ihm die Möglichkeit gegeben, sich zur Sache zu äußern. ${angSatz}\n\n`;
+    t += 'Ergebnis der Blutuntersuchung:\n';
+    t += `Das Ergebnis der Blutalkoholuntersuchung ergab einen Mittelwert von ${v(d,'bak','PROMILLE')} Promille.\n`;
+    if (o(d,'thc')) t += `Die Substanz Tetrahydrocannabinol wurde mit einem Wert von ${o(d,'thc')} ng/ml festgestellt.\n`;
+    if (o(d,'weitere_substanzen')) t += o(d,'weitere_substanzen') + '\n';
+    t += '\nSonstiges:\n';
+    t += `Die Stadt ${v(d,'fa_ort','FA-ORT')} – Fahrerlaubnisbehörde wurde mit Schreiben vom ${vd(d,'fa_datum','FA-DATUM')} über den Vorfall in Kenntnis gesetzt.\n`;
+    if (o(d,'auslagen')) t += `Es entstanden vormerkbare Auslagen in Höhe von ${o(d,'auslagen')} Euro.\n`;
+    if (o(d,'ra')) t += `Der Beschuldigte lässt sich anwaltschaftlich durch Herrn Rechtsanwalt ${o(d,'ra')} vertreten.\n`;
+    t += `Herr ${nachname} wurde nochmals darüber belehrt, dass er auch weiterhin keine fahrerlaubnispflichtigen Fahrzeuge führen darf.\n`;
+    t += `Die Ermittlungen der ${v(d,'dienststelle','DIENSTSTELLE')} sind hiermit abgeschlossen.`;
+    return t;
+  }
+},
+
+// ── § 316 ALKOHOL + NACHTRUNK (Sofortanzeige) ───────────────────────────────
+{ id:'316_nachtrunk', cat:'straftat', label:'§ 316 StGB – Alkohol + Nachtrunk (Auto, Sofortanzeige)',
+  groups:[
+    grpBES(),
+    grpTat([
+      {id:'mitt_herkunft',  label:'Mitteilung durch', type:'text', ph:'Zeugen / EZ / ZEG'},
+      {id:'sachverhalt_kurz',label:'Sachverhalt der Mitteilung', type:'textarea',
+       ph:'Mitteiler teilte mit, dass BES torkelnderweise in seinen Pkw gestiegen sei...'},
+    ]),
+    grpFZ(),
+    grpStreife(),
+    { title:'Maßnahmen', fields:[
+      [ {id:'aat_zeit', label:'AAT Uhrzeit', type:'time'},
+        {id:'aat_wert', label:'AAT-Wert (mg/l)', type:'text', ph:'1,26'} ],
+      [ {id:'be_anordnung', label:'BE angeordnet um', type:'time'},
+        {id:'be1_uhrzeit',  label:'1. BE um', type:'time'},
+        {id:'be2_uhrzeit',  label:'2. BE um', type:'time'} ],
+      {id:'be_arzt',     label:'Arzt (inkl. Anrede)', type:'text', ph:'Herrn Dr. Müller'},
+      {id:'be_ort',      label:'BE-Ort', type:'text', ph:'in dessen Arztpraxis'},
+      {id:'fs_status',   label:'Führerschein', type:'select',
+       opts:['Beschlagnahme angeordnet durch JourStA','freiwillig herausgegeben','nicht mitgeführt'],
+       def:'Beschlagnahme angeordnet durch JourStA'},
+      {id:'jour_sta',    label:'JourStA (Name)', type:'text', ph:'Herrn StA Meier'},
+      {id:'gewahrsam',   label:'Gewahrsam angeordnet?', type:'select', opts:['nein','ja'], def:'nein'},
+      [ {id:'gewahrsam_az',  label:'Gewahrsam AZ', type:'text', ph:'BY-XXX'},
+        {id:'gewahrsam_ende',label:'Gewahrsam Ende', type:'text', ph:'06:00 Uhr'} ],
+    ]},
+    { title:'Ausfallerscheinungen & Verhalten', fields:[
+      {id:'ausfallerscheinungen', label:'Ausfallerscheinungen', type:'textarea'},
+      {id:'verhalten', label:'Verhalten', type:'textarea'},
+    ]},
+    { title:'Schlussvermerk', fields:[
+      [ {id:'mitt_datum',  label:'Mitteilung Datum', type:'date'},
+        {id:'mitt_uhrzeit',label:'Mitteilung Uhrzeit', type:'time'} ],
+      [ {id:'bak1', label:'BAK 1. BE (Promille)', type:'text', ph:'1,47'},
+        {id:'bak2', label:'BAK 2. BE (Promille)', type:'text', ph:'1,38'} ],
+      {id:'angaben', label:'Angaben BES', type:'select',
+       opts:['keine Angaben zur Sache','machte Angaben zur Sache'],
+       def:'keine Angaben zur Sache'},
+    ]},
+    grpSchluss(),
+  ],
+  generate(d) {
+    const nachname = v(d,'bes_nachname','NACHNAME');
+    const datum = vd(d,'datum','DATUM');
+    const angSatz = (d.angaben||'').includes('keine')
+      ? 'Der Beschuldigte machte keinerlei Angaben zur Sache.'
+      : 'Der Beschuldigte machte Angaben zur Sache.';
+    const fsStatus = d.fs_status||'';
+    let t = '═══════════════════════════════════\nSOFORTANZEIGE – SACHVERHALT\n═══════════════════════════════════\n\n';
+    t += 'Anlass der Ermittlungen:\n';
+    t += `Am ${datum} gegen ${v(d,'uhrzeit','UHRZEIT')} Uhr teilte ${o(d,'mitt_herkunft','[[MITTEILUNG DURCH]]')}\n`;
+    t += o(d,'sachverhalt_kurz','[[SACHVERHALT DER MITTEILUNG]]') + '\n\n';
+    t += 'Sachverhalt:\n';
+    t += `Die Streife, besetzt mit ${v(d,'b2_grad','DIENSTGRAD')} ${v(d,'b2_name','BEAMTER 2')} sowie dem Unterzeichner, traf um ${v(d,'uhrzeit','UHRZEIT')} Uhr an der Einsatzörtlichkeit in der ${v(d,'tat_strasse','STRASSE')} in ${v(d,'tat_ort','ORT')} ein.\n\n`;
+    t += `Bereits bei der ersten Kontaktaufnahme konnte bei Herrn ${nachname} starker Alkoholgeruch wahrgenommen werden, zudem schwankte er deutlich und hatte glasige Augen.\n\n`;
+    t += `Aufgrund der Mitteilung sowie der festgestellten Alkoholisierung wurde Herr ${nachname} sofort als Beschuldigter belehrt.\n\n`;
+    t += `Ein freiwillig durchgeführter Atemalkoholtest ergab am ${datum} um ${v(d,'aat_zeit','AAT-UHRZEIT')} Uhr einen AAK-Wert von ${v(d,'aat_wert','AAT-WERT')} mg/l.\n\n`;
+    t += `Da aufgrund des Zeitversatzes nicht ausgeschlossen werden konnte, dass Herr ${nachname} noch Alkohol konsumiert hat, wurden durch den Unterzeichner am ${datum} um ${v(d,'be_anordnung','BE-ANORDNUNG')} Uhr zwei Blutentnahmen angeordnet.\n`;
+    t += `Die erste Blutentnahme wurde durch ${v(d,'be_arzt','ARZT')} am ${datum} um ${v(d,'be1_uhrzeit','1. BE-UHRZEIT')} Uhr, die zweite um ${v(d,'be2_uhrzeit','2. BE-UHRZEIT')} Uhr ${o(d,'be_ort','in dessen Arztpraxis')} durchgeführt.\n\n`;
+    if (fsStatus.includes('JourStA')) t += `Da Herr ${nachname} mit einer freiwilligen Sicherstellung des Führerscheins nicht einverstanden war, wurde hinsichtlich der Beschlagnahme mit ${o(d,'jour_sta','[[JOURSTА]]')} Rücksprache gehalten. Dieser ordnete die Beschlagnahme des Führerscheins an.\n\n`;
+    else if (fsStatus.includes('freiwillig')) t += `Der Führerschein des Beschuldigten wurde nach freiwilliger Herausgabe sichergestellt.\n\n`;
+    if (d.gewahrsam === 'ja') {
+      t += `Auf telefonische Rücksprache mit dem JourRichter wurde ein Sicherheitsgewahrsam angeordnet. Als voraussichtliches Gewahrsamsende wurde ${o(d,'gewahrsam_ende','[[ENDE]]')} verankert.\n`;
+      t += `Der Gewahrsam wurde unter dem Aktenzeichen ${o(d,'gewahrsam_az','[[AZ]]')} erfasst.\n\n`;
+    }
+    t += 'Ausfallerscheinungen des Beschuldigten:\n' + o(d,'ausfallerscheinungen','[[AUSFALLERSCHEINUNGEN]]') + '\n\n';
+    t += 'Verhalten des Beschuldigten:\n' + o(d,'verhalten','[[VERHALTEN]]') + '\n\n';
+    t += 'Sonstiges:\nDie Auslagenvormerkung, die Zeugenvernehmungen, die Beschuldigtenvernehmung und das Ergebnis der Blutuntersuchung werden nachgereicht.\n\n';
+    t += '═══════════════════════════════════\nNACHTRAGSANZEIGE – SCHLUSSVERMERK\n═══════════════════════════════════\n\n';
+    t += 'Anlass der Ermittlungen:\nEs darf auf die Sachverhaltsschilderung im Rahmen des Formblatts „Antrag auf vorläufigen Entzug der Fahrerlaubnis" verwiesen werden.\n\n';
+    t += 'Ermittlungen:\n';
+    t += `Herrn ${nachname} wurde vom Sachbearbeiter am ${vd(d,'mitt_datum','MITTEILUNGSDATUM')} telefonisch das Ergebnis mitgeteilt und die Möglichkeit gegeben, sich zur Sache zu äußern. ${angSatz}\n\n`;
+    t += 'Ergebnis der Blutuntersuchung:\n';
+    t += `Das Ergebnis der ersten Blutentnahme betrug einen Mittelwert von ${v(d,'bak1','BAK 1')} Promille, das der zweiten Blutentnahme einen Mittelwert von ${v(d,'bak2','BAK 2')} Promille.\n\n`;
+    t += 'Sonstiges:\n';
+    t += `Die Stadt ${v(d,'fa_ort','FA-ORT')} – Fahrerlaubnisbehörde wurde mit Schreiben vom ${vd(d,'fa_datum','FA-DATUM')} über den Vorfall in Kenntnis gesetzt.\n`;
+    if (o(d,'auslagen')) t += `Es entstanden vormerkbare Auslagen in Höhe von ${o(d,'auslagen')} Euro.\n`;
+    if (o(d,'ra')) t += `Der Beschuldigte lässt sich anwaltschaftlich durch Herrn Rechtsanwalt ${o(d,'ra')} vertreten.\n`;
+    t += `Herr ${nachname} wurde nochmals darüber belehrt, dass er auch weiterhin keine fahrerlaubnispflichtigen Fahrzeuge führen darf.\n`;
+    t += `Die Ermittlungen der ${v(d,'dienststelle','DIENSTSTELLE')} sind hiermit abgeschlossen.`;
+    return t;
+  }
+},
+
+// ── FAHREN OHNE FE (einfach) ────────────────────────────────────────────────
+{ id:'fofe_einfach', cat:'straftat', label:'§ 21 StVG – Fahren ohne FE (einfach)',
+  groups:[
+    grpBES(),
+    grpTat([{id:'kontroll_art_fofe', label:'Art der Kontrolle', type:'text',
+      ph:'allgemeinen Verkehrskontrolle'}]),
+    grpFZ(),
+    { title:'Fahrzeughalter (wenn abweichend)', fields:[
+      [ {id:'halter_nachname',  label:'Halter Nachname', type:'text', ph:'leer = identisch'},
+        {id:'halter_vorname',   label:'Halter Vorname', type:'text'} ],
+      {id:'halter_beziehung', label:'Beziehung zum BES', type:'text', ph:'Ehefrau des Beschuldigten'},
+    ]},
+    grpStreife(),
+    { title:'Ermittlungen', fields:[
+      {id:'fe_seit',    label:'Keine FE seit', type:'text', ph:'2007'},
+      {id:'fe_grund',   label:'Angaben / Begründung BES', type:'textarea',
+       ph:'Gab an, MPU zu teuer; fährt seit einem halben Jahr täglich zur Arbeit...'},
+      {id:'pks_status', label:'Pkw-Schlüssel', type:'select',
+       opts:['sichergestellt','nicht sichergestellt'], def:'sichergestellt'},
+      {id:'abschluss_bes', label:'Verhalten / Abschluss', type:'textarea',
+       ph:'Herr XXX verhielt sich sehr höflich und kooperativ.'},
+      {id:'ermittlung_halter', label:'Ermittlungen gegen Halter (AZ)', type:'text',
+       ph:'BYXXX (Ermächtigen als Halter)'},
+    ]},
+    grpSchluss(),
+  ],
+  generate(d) {
+    const nachname = v(d,'bes_nachname','NACHNAME');
+    const datum = vd(d,'datum','DATUM');
+    const pks = d.pks_status||'sichergestellt';
+    let t = 'Sachverhalt\n\nAnlass der Ermittlungen:\n';
+    t += `Am ${datum} um ${v(d,'uhrzeit','UHRZEIT')} Uhr wurde Herr\n` + besPerson(d) + '\n';
+    t += `als Fahrer des Pkw ${v(d,'fz_marke','MARKE')}, mit dem amtlichen Kennzeichen ${v(d,'fz_kz','KENNZEICHEN')}, durch die Streife, besetzt mit ${v(d,'b2_grad','DIENSTGRAD')} ${v(d,'b2_name','BEAMTER 2')} sowie dem Unterzeichner, in der ${v(d,'tat_strasse','STRASSE')} in ${v(d,'tat_ort','ORT')} einer ${o(d,'kontroll_art_fofe','allgemeinen Verkehrskontrolle')} unterzogen.\n\n`;
+    t += 'Ermittlungen:\n';
+    t += `Im Rahmen der Kontrolle wurde Herr ${nachname} aufgefordert, seinen Führerschein auszuhändigen. Hieraufhin gab Herr ${nachname} an, schon seit ${o(d,'fe_seit','[[FE SEIT]]')} nicht mehr im Besitz einer Fahrerlaubnis zu sein.\n\n`;
+    if (o(d,'fe_grund')) t += o(d,'fe_grund') + '\n\n';
+    if (o(d,'halter_nachname')) t += `Das Fahrzeug ist auf ${o(d,'halter_beziehung','Herrn/Frau')} ${o(d,'halter_nachname')}, ${o(d,'halter_vorname')} zugelassen.\n\n`;
+    t += `Herrn ${nachname} wurde die Weiterfahrt untersagt`;
+    if (pks === 'sichergestellt') t += ` und der Pkw-Schlüssel wurde sichergestellt. Das Fahrzeug wurde ordnungsgemäß abgestellt und versperrt`;
+    t += '.\n\n';
+    if (o(d,'abschluss_bes')) t += 'Abschlussbemerkungen:\n' + o(d,'abschluss_bes') + '\n\n';
+    if (o(d,'ermittlung_halter')) t += `Das Ermittlungsverfahren wegen des Ermächtigens als Halter zum Fahren ohne Fahrerlaubnis wird gesondert unter dem Aktenzeichen ${o(d,'ermittlung_halter')} geführt.\n\n`;
+    t += 'Sonstiges:\n';
+    t += `Die Fahrerlaubnisbehörde ${v(d,'fa_ort','FA-ORT')} wurde mit Schreiben vom ${vd(d,'fa_datum','FA-DATUM')} über den Vorfall in Kenntnis gesetzt.\n`;
+    if (o(d,'auslagen')) t += `Es entstanden vormerkbare Auslagen in Höhe von ${o(d,'auslagen')} Euro.\n`;
+    if (o(d,'ra')) t += `Der Beschuldigte lässt sich anwaltschaftlich durch Herrn Rechtsanwalt ${o(d,'ra')} vertreten.\n`;
+    t += `Die Ermittlungen der ${v(d,'dienststelle','DIENSTSTELLE')} sind hiermit abgeschlossen, der Vorgang wird der Staatsanwaltschaft zur weiteren Entscheidung vorgelegt.`;
+    return t;
+  }
+},
+
+// ── OWi LSTV WEGWERFEN ──────────────────────────────────────────────────────
+{ id:'owi_lstv', cat:'owi', label:'LStVG / BayStrWG – Wegwerfen aus Fahrzeug (Zigarette/Kaugummi)',
+  groups:[
+    grpBES('ber','Betroffener'),
+    grpTat([
+      {id:'fahrtrichtung', label:'Fahrtrichtung', type:'text', ph:'nördlicher Richtung'},
+      {id:'hoehe',         label:'Auf Höhe (Str./HNr.)', type:'text', ph:'Hausnummer 12'},
+    ]),
+    { title:'Fahrzeug', fields:[
+      [ {id:'fz_marke', label:'Fahrzeugart/Marke', type:'text', ph:'Pkw VW Golf'},
+        {id:'fz_kz',   label:'Kennzeichen', type:'text', ph:'A-XX 1234'} ],
+    ]},
+    grpStreife(),
+    { title:'OWi-Sachverhalt', fields:[
+      {id:'position_streife', label:'Position Streifenwagen', type:'text',
+       ph:'direkt hinter dem Fahrzeug des BER'},
+      {id:'gegenstand', label:'Weggeworfener Gegenstand', type:'select',
+       opts:['Zigarettenstummel','Kaugummi','sonstigen Gegenstand'], def:'Zigarettenstummel'},
+      {id:'verhalten_ber', label:'Verhalten des BER', type:'select',
+       opts:['einverstanden mit Verwarnungsgeld','nicht einverstanden, keine Angaben','uneinsichtig'],
+       def:'einverstanden mit Verwarnungsgeld'},
+      [ {id:'vg_hoehe', label:'Verwarnungsgeld (€)', type:'text', ph:'40'},
+        {id:'zahlung',  label:'Zahlung', type:'select',
+         opts:['sofort bar bezahlt','konnte vor Ort nicht bar entrichten','nicht einverstanden'],
+         def:'konnte vor Ort nicht bar entrichten'} ],
+    ]},
+    { title:'Abschluss', fields:[
+      {id:'dienststelle', label:'Dienststelle', type:'text', ph:'PI ZED Schwaben Nord'},
+      {id:'behoerde',     label:'Zuständige Behörde', type:'text', ph:'Stadt Augsburg', def:'Stadt Augsburg'},
+    ]},
+  ],
+  generate(d) {
+    const nachname = v(d,'ber_nachname','NACHNAME');
+    const datum = vd(d,'datum','DATUM');
+    const verhalten = d.verhalten_ber||'';
+    const zahlung   = d.zahlung||'';
+    let verhSatz = '';
+    if (verhalten.includes('einverstanden mit')) {
+      verhSatz = `Der Betroffene war mit dem Verwarnungsgeld in Höhe von ${o(d,'vg_hoehe','40')} € einverstanden`;
+      if (zahlung.includes('nicht bar')) verhSatz += ', konnte dieses jedoch vor Ort nicht bar entrichten';
+      else if (zahlung.includes('sofort')) verhSatz += ' und entrichtete dieses sofort vor Ort';
+      verhSatz += '.';
+    } else if (verhalten.includes('uneinsichtig')) {
+      verhSatz = `Herr ${nachname} war bis zum Abschluss der Sachverhaltsaufnahme überaus uneinsichtig.`;
+    } else {
+      verhSatz = 'Der Betroffene wollte keine Angaben zur Sache machen.';
+    }
+    let t = 'OWi-Anzeige (Sachverhalt)\n\n';
+    t += `Der Betroffene befuhr mit seinem ${v(d,'fz_marke','FAHRZEUG')}, amtliches Kennzeichen ${v(d,'fz_kz','KENNZEICHEN')}, die ${v(d,'tat_strasse','STRASSE')} in ${v(d,'tat_ort','ORT')} in ${o(d,'fahrtrichtung','[[FAHRTRICHTUNG]]')}.\n`;
+    t += `Der Streifenwagen befand sich ${o(d,'position_streife','[[POSITION STREIFE]]')}.\n\n`;
+    t += `Auf Höhe ${o(d,'hoehe','[[HÖHE]]')} warf der Betroffene am ${datum} um ${v(d,'uhrzeit','UHRZEIT')} Uhr während der Fahrt einen ${d.gegenstand||'Zigarettenstummel'} aus dem Fahrerfenster auf die Straße.\n\n`;
+    t += `Der Betroffene wurde nach erfolgter Anhaltung bezüglich der Ordnungswidrigkeit ordnungsgemäß als Betroffener belehrt. Ihm wurde die Möglichkeit gegeben, sich zur Sache zu äußern. ${verhSatz}\n\n`;
+    t += `Anzeige an die ${o(d,'behoerde','Stadt Augsburg')} folgt.\n\n`;
+    t += '- Beweismittel: Polizeiliche Wahrnehmung, Vernehmung';
+    return t;
+  }
+},
+
+// ── VUSW – VERKEHRSUNFALL MIT SACHSCHADEN ───────────────────────────────────
+{ id:'vusw', cat:'unfall', label:'VUSW – Verkehrsunfall mit Sachschaden (Vorfahrtsverstoß)',
+  groups:[
+    { title:'Einsatz', fields:[
+      [ {id:'datum',   label:'Datum',   type:'date'},
+        {id:'uhrzeit', label:'Uhrzeit', type:'time'} ],
+      {id:'einsatz_ort', label:'Unfallörtlichkeit (Kreuzung / Straße)', type:'text',
+       ph:'Hauptstraße / Bahnhofstraße, Augsburg'},
+      {id:'dienststelle', label:'Dienststelle', type:'text',
+       ph:'PI ZED Schwaben Nord', def:'Polizeiinspektion Zentrale Einsatzdienste Schwaben Nord'},
+      [ {id:'b2_grad', label:'Partner Dienstgrad', type:'text', ph:'PHM'},
+        {id:'b2_name', label:'Partner Name',       type:'text', ph:'Mayer'} ],
+    ]},
+    { title:'Beteiligter 01 (Verursacher)', fields:[
+      {id:'b01_anrede', label:'Anrede', type:'select',
+       opts:['Herr','Frau'], def:'Herr'},
+      [ {id:'b01_name', label:'Nachname, Vorname', type:'text', ph:'Mustermann, Max'},
+        {id:'b01_fz',   label:'Fahrzeug Marke/Typ', type:'text', ph:'BMW 3er'} ],
+      [ {id:'b01_kz',      label:'Kennzeichen',    type:'text', ph:'A-MM 123'},
+        {id:'b01_strasse', label:'Gefahrene Straße', type:'text', ph:'Hauptstraße'} ],
+      {id:'b01_richtung', label:'Fahrtrichtung', type:'text', ph:'Westen'},
+    ]},
+    { title:'Beteiligter 02', fields:[
+      {id:'b02_anrede', label:'Anrede', type:'select', opts:['Frau','Herr'], def:'Frau'},
+      [ {id:'b02_name', label:'Nachname, Vorname', type:'text', ph:'Musterfrau, Anna'},
+        {id:'b02_fz',   label:'Fahrzeug Marke/Typ', type:'text', ph:'VW Polo'} ],
+      [ {id:'b02_kz',      label:'Kennzeichen',    type:'text', ph:'A-MM 456'},
+        {id:'b02_strasse', label:'Gefahrene Straße', type:'text', ph:'Bahnhofstraße'} ],
+      {id:'b02_richtung', label:'Fahrtrichtung', type:'text', ph:'Süden'},
+      {id:'b02_besonderheit', label:'Besonderheit (z.B. Rettungsdienstfahrzeug)', type:'text',
+       ph:'– (oder: Fahrzeug des Rettungsdienstes, keine Sonder-/Wegerechte)'},
+    ]},
+    { title:'Kreuzungsregelung & Unfallhergang', fields:[
+      {id:'kreuzungsregel', label:'Kreuzungsregelung', type:'select',
+       opts:['rechts vor links','Vorfahrtszeichen (Zeichen 205)','Ampel','sonstige'],
+       def:'rechts vor links'},
+      {id:'unfallhergang', label:'Unfallhergang (ergänzend)', type:'textarea',
+       ph:'Herr 01 übersah Frau 02 und missachtete die Vorfahrt der von rechts kommenden Frau 02, wodurch es zum Zusammenstoß kam.'},
+    ]},
+    { title:'Unfallfolgen', fields:[
+      [ {id:'schaden01_stelle',  label:'Schaden Fzg. 01 (Stelle)', type:'text', ph:'Radlauf hinten rechts'},
+        {id:'schaden01_betrag',  label:'Schaden 01 (€)', type:'text', ph:'1.500'} ],
+      [ {id:'schaden02_stelle',  label:'Schaden Fzg. 02 (Stelle)', type:'text', ph:'Frontstoßstange links'},
+        {id:'schaden02_betrag',  label:'Schaden 02 (€)', type:'text', ph:'2.000'} ],
+      {id:'verletzte', label:'Verletzte', type:'select',
+       opts:['keine Verletzten','Beteiligte leicht verletzt','Beteiligte schwer verletzt'],
+       def:'keine Verletzten'},
+      {id:'airbag', label:'Airbags ausgelöst?', type:'select', opts:['nein','ja'], def:'nein'},
+      {id:'fahrbereit', label:'Fahrzeuge fahrbereit?', type:'select',
+       opts:['beide fahrbereit','Fzg. 01 nicht fahrbereit','Fzg. 02 nicht fahrbereit','keines fahrbereit'],
+       def:'beide fahrbereit'},
+    ]},
+    { title:'OWi & Maßnahmen', fields:[
+      {id:'owi_paragraph', label:'OWi Paragraph', type:'text',
+       ph:'§§ 8 Abs. 2, 1 Abs. 2, 49 StVO i.V.m. § 24 StVG'},
+      {id:'bkat_nr',   label:'BKat-Nummer', type:'text', ph:'108601'},
+      {id:'bkat_text', label:'BKat-Text', type:'textarea',
+       ph:'„Sie missachteten die Vorfahrt des von rechts kommenden Fahrzeugs. Es kam zum Unfall."'},
+      [ {id:'bussgeld', label:'Bußgeld (€)', type:'text', ph:'120'},
+        {id:'punkte',   label:'Punkte in FAER', type:'select', opts:['1 Punkt','kein Punkt'], def:'1 Punkt'} ],
+      [ {id:'lichtbilder', label:'Lichtbilder', type:'select', opts:['gefertigt','nicht gefertigt'], def:'gefertigt'},
+        {id:'skizze',      label:'Unfallskizze', type:'select', opts:['liegt bei','nicht gefertigt'], def:'liegt bei'} ],
+    ]},
+    { title:'Abschluss', fields:[
+      {id:'angaben_uebereinstimmend', label:'Angaben der Beteiligten', type:'select',
+       opts:['übereinstimmend','widersprüchlich'], def:'übereinstimmend'},
+      {id:'anhoerung_status', label:'Anhörung BER 01', type:'select',
+       opts:['schriftlich geäußert','noch ausstehend','vor Ort geäußert'], def:'schriftlich geäußert'},
+      {id:'anhoerung_datum', label:'Datum schriftliche Äußerung', type:'date'},
+      {id:'auslagen', label:'Auslagen (€, optional)', type:'text', ph:'keine'},
+    ]},
+  ],
+  generate(d) {
+    const datum   = vd(d,'datum','DATUM');
+    const uhrzeit = v(d,'uhrzeit','UHRZEIT');
+    const ort     = v(d,'einsatz_ort','UNFALLÖRTLICHKEIT');
+    const a01     = d.b01_anrede||'Herr';
+    const a02     = d.b02_anrede||'Frau';
+    const n01     = v(d,'b01_name','BETEILIGTER 01');
+    const n02     = v(d,'b02_name','BETEILIGTER 02');
+
+    let t = 'Sachverhalt\n\nEinsatzanlass:\n';
+    t += `Am ${datum}, gegen ${uhrzeit} Uhr, wurde\n`;
+    t += `die Streife der ${v(d,'dienststelle','DIENSTSTELLE')},\n`;
+    t += `besetzt mit ${v(d,'b2_grad','DIENSTGRAD')} ${v(d,'b2_name','BEAMTER 2')} sowie dem Unterzeichner, in die ${ort} beordert. Der Einsatzgrund war ein Verkehrsunfall mit Sachschaden.\n\n`;
+
+    t += 'Sachverhalt/Unfallhergang:\n';
+    t += `Zum Unfallzeitpunkt, gegen ${uhrzeit} Uhr, fuhr ${a01} ${n01} (Ordnungsnummer 01 der Verkehrsunfallanzeige) mit dem Fahrzeug, ${v(d,'b01_fz','FAHRZEUG 01')}, amtliches Kennzeichen ${v(d,'b01_kz','KZ 01')}, auf der ${v(d,'b01_strasse','STRASSE 01')} in Richtung ${v(d,'b01_richtung','RICHTUNG 01')} und setzte zum Überfahren der Kreuzung ${ort} an.\n\n`;
+    t += `Gleichzeitig befuhr ${a02} ${n02} (Ordnungsnummer 02 der Verkehrsunfallanzeige) mit dem Fahrzeug, ${v(d,'b02_fz','FAHRZEUG 02')}, amtliches Kennzeichen ${v(d,'b02_kz','KZ 02')}, die ${v(d,'b02_strasse','STRASSE 02')} in Richtung ${v(d,'b02_richtung','RICHTUNG 02')}.\n\n`;
+    if (o(d,'b02_besonderheit')) t += `Hinweis: ${o(d,'b02_besonderheit')}\n\n`;
+    t += o(d,'unfallhergang','[[UNFALLHERGANG/URSACHE]]') + '\n';
+    const regel = d.kreuzungsregel||'rechts vor links';
+    t += `Die Vorfahrt war durch „${regel}" geregelt.\n\n`;
+
+    t += 'Folgen des Verkehrsunfalls:\n';
+    t += `Das Fahrzeug von ${a01} ${n01} wurde ${o(d,'schaden01_stelle','[[SCHADENSSTELLE 01]]')} beschädigt. Der Sachschaden wird auf ${o(d,'schaden01_betrag','[[BETRAG 01]]')} € geschätzt.\n`;
+    t += `Das Fahrzeug von ${a02} ${n02} wurde ${o(d,'schaden02_stelle','[[SCHADENSSTELLE 02]]')} beschädigt. Der Sachschaden wird auf ${o(d,'schaden02_betrag','[[BETRAG 02]]')} € geschätzt.\n`;
+    const fahrbereit = d.fahrbereit||'beide fahrbereit';
+    t += fahrbereit === 'beide fahrbereit'
+      ? 'Beide Fahrzeuge waren weiterhin fahrbereit.\n'
+      : `${fahrbereit.includes('01') ? `Das Fahrzeug von ${a01} ${n01}` : `Das Fahrzeug von ${a02} ${n02}`} war nicht mehr fahrbereit.\n`;
+    t += `Die Airbags der Fahrzeuge wurden ${d.airbag === 'ja' ? 'ausgelöst' : 'nicht ausgelöst'}.\n`;
+    const verletzte = d.verletzte||'keine Verletzten';
+    t += verletzte === 'keine Verletzten'
+      ? 'Sämtliche Beteiligte blieben bei dem Unfall unverletzt.\n\n'
+      : `Bei dem Unfall wurden Beteiligte ${verletzte.includes('leicht') ? 'leicht' : 'schwer'} verletzt.\n\n`;
+
+    t += 'Ordnungswidrigkeiten:\n';
+    t += `Seitens ${a01} ${n01} wurde die Verkehrsordnungswidrigkeit gem. ${o(d,'owi_paragraph','[[PARAGRAPH]]')} erfüllt.\n`;
+    if (o(d,'bkat_nr')) t += `Bußgeldkatalog ${o(d,'bkat_nr')}\n`;
+    if (o(d,'bkat_text')) t += o(d,'bkat_text') + '\n';
+    if (o(d,'bussgeld')) t += `Das reguläre Bußgeld hierfür beträgt ${o(d,'bussgeld')} €.`;
+    if (o(d,'punkte') && !d.punkte.includes('kein')) t += ` Weiterhin ist ${o(d,'punkte')} im Fahreignungsregister vorgesehen.`;
+    t += '\n\n';
+
+    t += 'Maßnahmen:\n';
+    if ((d.lichtbilder||'gefertigt') === 'gefertigt') t += 'Vor Ort wurden Lichtbilder der Unfallstelle sowie der beteiligten Fahrzeuge gefertigt. Die Lichtbilder liegen der Anzeige in Form einer Lichtbildtafel bei.\n';
+    if ((d.skizze||'liegt bei') === 'liegt bei') t += 'Ebenso liegt der Anzeige eine Unfallskizze bei.\n';
+    t += '\n';
+
+    t += 'Abschluss:\n';
+    if ((d.angaben_uebereinstimmend||'') === 'übereinstimmend') {
+      t += `Bezüglich des Unfallhergangs machten die Unfallbeteiligten übereinstimmende Angaben. ${a01} ${n01} missachtete die Vorfahrt der vorfahrtsberechtigten ${a02} ${n02}. Dies war ursächlich für den Unfall.\n`;
+    } else {
+      t += `Bezüglich des Unfallhergangs machten die Unfallbeteiligten widersprüchliche Angaben.\n`;
+    }
+    t += `Die Beteiligten tauschten vor Ort ihre Personalien aus.\n`;
+    const anhoerung = d.anhoerung_status||'';
+    if (anhoerung === 'schriftlich geäußert' && o(d,'anhoerung_datum')) {
+      t += `${a01} ${n01} äußerte sich mit Datum vom ${vd(d,'anhoerung_datum','DATUM')} in schriftlicher Form zur vorgeworfenen Verkehrsordnungswidrigkeit.\n`;
+    } else if (anhoerung === 'noch ausstehend') {
+      t += `Die schriftliche Äußerung des ${a01} ${n01} steht noch aus.\n`;
+    }
+    const auslagen = o(d,'auslagen');
+    t += (!auslagen || auslagen.toLowerCase() === 'keine')
+      ? 'Vormerkbare Kosten sind nicht entstanden.'
+      : `Vormerkbare Kosten sind in Höhe von ${auslagen} Euro entstanden.`;
+    return t;
+  }
+},
+
+];
+
+// ─── CATEGORIES ─────────────────────────────────────────────────────────────
+
+const CATEGORIES = [
+  { id:'straftat', label:'Anzeige – Straftat' },
+  { id:'owi',      label:'Anzeige – OWi' },
+  { id:'unfall',   label:'Verkehrsunfall' },
+  { id:'meldung',  label:'Meldung' },
+  { id:'vermerk',  label:'Vermerk' },
+  { id:'ersuchen', label:'Ermittlungsersuchen' },
+];
+
+// ─── APP ────────────────────────────────────────────────────────────────────
+
+let currentCat      = 'straftat';
+let currentTemplate = null;
+let formData        = {};
+let debTimer        = null;
+
+function init() {
+  buildTabs();
+  document.getElementById('tabs').addEventListener('click', function(e) {
+    const tab = e.target.closest('.tab');
+    if (tab) selectCat(tab.dataset.cat);
+  });
+  document.getElementById('subtype-select').addEventListener('change', function() {
+    selectSubtype(this.value);
+  });
+  document.getElementById('copy-btn').addEventListener('click', doCopy);
+  document.getElementById('clear-btn').addEventListener('click', clearForm);
+  selectCat('straftat');
+}
+
+function buildTabs() {
+  const el = document.getElementById('tabs');
+  el.innerHTML = CATEGORIES.map(c =>
+    `<div class="tab${c.id===currentCat?' active':''}" data-cat="${c.id}">${c.label}</div>`
+  ).join('');
+}
+
+function selectCat(cat) {
+  currentCat = cat;
+  buildTabs();
+  const subs = TEMPLATES.filter(t => t.cat === cat);
+  const sc = document.getElementById('subtype-card');
+  const fc = document.getElementById('form-container');
+  if (!subs.length) {
+    sc.style.display = 'none';
+    fc.innerHTML = '<div class="wip"><div style="font-size:36px">🚧</div><div style="font-weight:600;margin-top:8px">In Entwicklung</div><div style="font-size:12px;margin-top:4px;color:var(--dim)">Diese Kategorie wird bald verfügbar sein</div></div>';
+    document.getElementById('output').innerHTML = '<span class="ph">Für diese Kategorie sind noch keine Vorlagen verfügbar.</span>';
+    return;
+  }
+  sc.style.display = 'block';
+  const sel = document.getElementById('subtype-select');
+  sel.innerHTML = subs.map(t => `<option value="${t.id}">${t.label}</option>`).join('');
+  selectSubtype(subs[0].id);
+}
+
+function selectSubtype(id) {
+  currentTemplate = TEMPLATES.find(t => t.id === id);
+  formData = {};
+  const sel = document.getElementById('subtype-select');
+  if (sel.value !== id) sel.value = id;
+  buildForm();
+  updateOutput();
+}
+
+function buildForm() {
+  const fc = document.getElementById('form-container');
+  fc.innerHTML = '';
+  if (!currentTemplate) return;
+  currentTemplate.groups.forEach(function(grp) {
+    fc.appendChild(buildGroup(grp));
+  });
+}
+
+function buildGroup(grp) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  const title = document.createElement('div');
+  title.className = 'card-title';
+  title.textContent = grp.title;
+  card.appendChild(title);
+  grp.fields.forEach(function(f) {
+    if (Array.isArray(f)) {
+      const row = document.createElement('div');
+      row.className = f.length === 3 ? 'row3' : 'row2';
+      f.forEach(function(ff) { row.appendChild(buildField(ff)); });
+      card.appendChild(row);
+    } else {
+      card.appendChild(buildField(f));
+    }
+  });
+  return card;
+}
+
+function buildField(f) {
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+
+  const lbl = document.createElement('label');
+  lbl.setAttribute('for', 'f_' + f.id);
+  lbl.textContent = f.label;
+  wrap.appendChild(lbl);
+
+  let el;
+  if (f.type === 'select') {
+    el = document.createElement('select');
+    (f.opts || []).forEach(function(optVal) {
+      const optEl = document.createElement('option');
+      optEl.value = optVal;
+      optEl.textContent = optVal;
+      if (optVal === (f.def !== undefined ? f.def : f.opts[0])) optEl.selected = true;
+      el.appendChild(optEl);
+    });
+    formData[f.id] = f.def !== undefined ? f.def : (f.opts && f.opts[0] ? f.opts[0] : '');
+  } else if (f.type === 'textarea') {
+    el = document.createElement('textarea');
+    if (f.ph) el.placeholder = f.ph;
+  } else {
+    el = document.createElement('input');
+    el.type = f.type || 'text';
+    if (f.ph) el.placeholder = f.ph;
+    if (f.def !== undefined) { el.value = f.def; formData[f.id] = f.def; }
+  }
+
+  el.id = 'f_' + f.id;
+  el.addEventListener('input',  scheduleUpdate);
+  el.addEventListener('change', scheduleUpdate);
+  wrap.appendChild(el);
+  return wrap;
+}
+
+function scheduleUpdate() {
+  clearTimeout(debTimer);
+  debTimer = setTimeout(updateOutput, 200);
+}
+
+function collectData() {
+  if (!currentTemplate) return;
+  formData = {};
+  currentTemplate.groups.forEach(function(grp) {
+    grp.fields.forEach(function(f) {
+      var list = Array.isArray(f) ? f : [f];
+      list.forEach(function(ff) {
+        var el = document.getElementById('f_' + ff.id);
+        if (el) formData[ff.id] = el.value;
+      });
+    });
+  });
+}
+
+function updateOutput() {
+  if (!currentTemplate) return;
+  collectData();
+  var outEl = document.getElementById('output');
+  var ccEl  = document.getElementById('char-count');
+  try {
+    var text = currentTemplate.generate(formData);
+    var safe = text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\[\[([^\]]+)\]\]/g, '<span class="ph">[$1]</span>');
+    outEl.innerHTML = safe;
+    var plain = text.replace(/\[\[[^\]]*\]\]/g, '?');
+    ccEl.textContent = plain.length + ' Zeichen';
+  } catch (err) {
+    outEl.innerHTML = '<span class="ph">Fehler: ' + err.message + '</span>';
+    console.error(err);
+  }
+}
+
+function doCopy() {
+  if (!currentTemplate) return;
+  collectData();
+  var text = currentTemplate.generate(formData);
+  var btn = document.getElementById('copy-btn');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function() {
+      btn.textContent = '✓ Kopiert';
+      btn.classList.add('ok');
+      setTimeout(function() { btn.textContent = 'Kopieren'; btn.classList.remove('ok'); }, 2000);
+    }).catch(function() { fallbackCopy(text, btn); });
+  } else {
+    fallbackCopy(text, btn);
+  }
+}
+
+function fallbackCopy(text, btn) {
+  var ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+    btn.textContent = '✓ Kopiert';
+    btn.classList.add('ok');
+    setTimeout(function() { btn.textContent = 'Kopieren'; btn.classList.remove('ok'); }, 2000);
+  } catch(e) {}
+  document.body.removeChild(ta);
+}
+
+function clearForm() {
+  formData = {};
+  buildForm();
+  updateOutput();
+}
+
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
